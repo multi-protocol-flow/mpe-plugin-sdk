@@ -1,0 +1,55 @@
+[package]
+name = "mpe-plugin-sdk"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82.0"
+description = "SDK for MPE sidecar plugin authors (Rust), bundling the shared plugin wire protocol (JSON-RPC 2.0 subset + manifest schema)"
+
+# Feature gating
+# - `default` (runtime): full SDK — event loop, tokio runtime, entry-point
+#   macro, connection pool, model types. What plugin authors link against.
+# - no features (`default-features = false`): wire protocol types only
+#   (`mpe_plugin_sdk::protocol`), no tokio. What the host links against.
+[features]
+default = ["runtime"]
+runtime = ["dep:tokio"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "net", "time", "io-util", "io-std"], optional = true }
+
+# Sample plugin used as the `sdk_plugin_roundtrip` test fixture. Declared as a
+# [[bin]] so integration tests can locate it via `env!("CARGO_BIN_EXE_...")`.
+# Requires the runtime feature (default); the wire-only build skips it.
+[[bin]]
+name = "mpe_demo_plugin"
+path = "src/bin/demo_plugin.rs"
+required-features = ["runtime"]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+# Catch-all lints (mirrors the host workspace)
+all = { level = "warn", priority = -1 }
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+
+# Style / complexity / performance
+style = { level = "warn", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+
+# Docs and readability
+missing_docs_in_private_items = "allow"
+doc_markdown = "warn"
+
+# Allowed patterns (project-specific)
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+# Unwrap/expect governance — unwrap forbidden, expect warns
+unwrap_used = "deny"
+expect_used = "warn"

@@ -1,0 +1,37 @@
+name: Release
+
+# Publishes a new tag + GitHub Release on every merge to main. Triggered by
+# the PR-merged event (not `push`) so the release bot's own bump commit
+# pushed straight to main can never re-trigger this workflow.
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+jobs:
+  release:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Configure release bot
+        run: |
+          git config user.name "mpe-release-bot"
+          git config user.email "mpe-release-bot@users.noreply.github.com"
+      - name: Compute release tag
+        id: tag
+        run: echo "tag=$(./scripts/release-tag.sh)" >> "$GITHUB_OUTPUT"
+      - name: Push bump commit and tag
+        run: git push origin main --follow-tags
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          generate_release_notes: true
