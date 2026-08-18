@@ -41,8 +41,9 @@ impl PortDescription {
 ///
 /// All frontend kinds pass through to the host (PR-0); the host generates
 /// the iframe `url` (per-plugin origin, D5/F3) during normalization when a
-/// frontend is present. The reserved `config_panel` / `viewer` / `help`
-/// fields are deferred to the P1 schema and deliberately not modeled yet.
+/// frontend is present. The reserved `config_panel` / `help` fields are
+/// deferred to the P1 schema and deliberately not modeled yet; the `viewer`
+/// page is modeled as [`NodeDescription::viewer`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FrontendDescription {
     /// Frontend kind, e.g. `"inline"`, `"iframe"`, `"config-panel-url"`.
@@ -87,6 +88,12 @@ pub struct NodeDescription {
     /// Frontend description (P0: `"inline"` only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frontend: Option<FrontendDescription>,
+    /// Optional second frontend page serving as the node's report viewer
+    /// (e.g. inline HTML rendered inside the execution report iframe).
+    /// Semantics mirror `frontend`; the host generates a distinct iframe
+    /// URL (`/viewer` route) during normalization.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewer: Option<FrontendDescription>,
     /// Runtime capabilities declared for this node type.
     #[serde(default)]
     pub capabilities: PluginCapabilities,
@@ -161,12 +168,23 @@ mod tests {
                     content: Some("<p>ping</p>".to_string()),
                     url: None,
                 }),
+                viewer: Some(FrontendDescription {
+                    kind: "inline".to_string(),
+                    content: Some("<p>ping report</p>".to_string()),
+                    url: None,
+                }),
                 capabilities: PluginCapabilities::default(),
             }],
         };
         let json = serde_json::to_string(&result)?;
         let back: DescribeResult = serde_json::from_str(&json)?;
         assert_eq!(back, result);
+        // The viewer page is an independent inline frontend on the wire.
+        let parsed: serde_json::Value = serde_json::from_str(&json)?;
+        assert_eq!(
+            parsed["nodes"][0]["viewer"]["content"],
+            "<p>ping report</p>"
+        );
         Ok(())
     }
 
@@ -214,6 +232,9 @@ mod tests {
             b.frontend.as_ref().and_then(|f| f.url.as_deref()),
             Some("https://x")
         );
+        // A node without a viewer page parses with `viewer` absent.
+        assert_eq!(a.viewer, None);
+        assert_eq!(b.viewer, None);
     }
 
     #[test]

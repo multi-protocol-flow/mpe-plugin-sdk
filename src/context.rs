@@ -92,6 +92,42 @@ impl ExecuteContext {
         self.node_instance_id.as_deref()
     }
 
+    /// Emits a notification to the host with backpressure. Automatically
+    /// injects the `execution_id`/`node_instance_id` correlation fields (same
+    /// behavior as [`ExecuteContext::log`]). Unlike `log`, delivery is
+    /// guaranteed as long as the host keeps reading: the send awaits space in
+    /// the frame channel instead of dropping frames when it is full.
+    ///
+    /// Use this for event streams a downstream consumer renders in real time
+    /// (e.g. per-message gRPC stream data), where dropping a frame would
+    /// corrupt the stream. The method is async because the write awaits
+    /// backpressure; callers inside an `execute` future can simply `.await`
+    /// it.
+    pub async fn emit(&self, method: &str, params: serde_json::Value) {
+        let mut params = params;
+        // Correlation injection only applies to object params; non-object
+        // payloads pass through untouched.
+        if let Some(obj) = params.as_object_mut() {
+            if let Some(id) = &self.execution_id {
+                obj.insert("execution_id".into(), serde_json::json!(id));
+            }
+            if let Some(id) = &self.node_instance_id {
+                obj.insert("node_instance_id".into(), serde_json::json!(id));
+            }
+        }
+        let notification = Notification::new(method, params);
+        let bytes = match serde_json::to_vec(&notification) {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                eprintln!("mpe-plugin-sdk: emit serialization failed: {err}");
+                return;
+            }
+        };
+        if self.frame_tx.send(bytes).await.is_err() {
+            eprintln!("mpe-plugin-sdk: emit notification dropped (writer gone)");
+        }
+    }
+
     /// Emits a `log` notification to the host (fire-and-forget; dropped when
     /// the frame channel is full). `level` follows the host convention, e.g.
     /// `"info"` or `"error"`.
@@ -204,6 +240,68 @@ mod tests {
         let notification: Notification = serde_json::from_slice(&bytes)?;
         assert!(notification.params.get("execution_id").is_none());
         assert!(notification.params.get("node_instance_id").is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn emit_sends_notification_with_correlation() -> Result<(), Box<dyn std::error::Error>> {
+        let (ctx, mut rx) = context_with_params(serde_json::json!({
+            "execution_id": "flow-1",
+            "node_instance_id": "node-7",
+        }));
+        ctx.emit("grpc.stream", serde_json::json!({"call_id": "c-1", "kind": "message", "data": {"n": 1} }))
+            .await;
+        let bytes = rx.try_recv()?;
+        let notification: Notification = serde_json::from_slice(&bytes)?;
+        assert_eq!(notification.method, "grpc.stream");
+        assert_eq!(notification.params["call_id"], "c-1");
+        assert_eq!(notification.params["kind"], "message");
+        assert_eq!(notification.params["data"]["n"], 1);
+        // Correlation injected automatically, same as `log`.
+        assert_eq!(notification.params["execution_id"], "flow-1");
+        assert_eq!(notification.params["node_instance_id"], "node-7");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn emit_omits_correlation_fields_when_unknown() -> Result<(), Box<dyn std::error::Error>> {
+        let (ctx, mut rx) = context_with_params(serde_json::json!({}));
+        ctx.emit("grpc.stream", serde_json::json!({"call_id": "c-1", "kind": "message", "data": {}}))
+            .await;
+        let bytes = rx.try_recv()?;
+        let notification: Notification = serde_json::from_slice(&bytes)?;
+        assert!(notification.params.get("execution_id").is_none());
+        assert!(notification.params.get("node_instance_id").is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn emit_awaits_backpressure_and_never_drops() -> Result<(), Box<dyn std::error::Error>> {
+        // Capacity-1 channel: two concurrent emits must BOTH arrive (the
+        // second awaits space instead of being dropped like `log` would).
+        let (tx, mut rx) = mpsc::channel(1);
+        let ctx = std::sync::Arc::new(ExecuteContext::from_params(
+            &serde_json::json!({}),
+            tx,
+        ));
+        let first = {
+            let ctx = ctx.clone();
+            tokio::spawn(async move { ctx.emit("evt", serde_json::json!({"n": 1})).await })
+        };
+        let second = {
+            let ctx = ctx.clone();
+            tokio::spawn(async move { ctx.emit("evt", serde_json::json!({"n": 2})).await })
+        };
+        let mut got = Vec::new();
+        while got.len() < 2 {
+            let bytes = rx.recv().await.ok_or("channel closed early")?;
+            let notification: Notification = serde_json::from_slice(&bytes)?;
+            got.push(notification.params["n"].as_i64().ok_or("n missing")?);
+        }
+        first.await?;
+        second.await?;
+        got.sort_unstable();
+        assert_eq!(got, vec![1, 2]);
         Ok(())
     }
 }

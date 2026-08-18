@@ -99,6 +99,7 @@ impl NodeDescription {
             default_config: serde_json::json!({}),
             config_schema: None,
             frontend: None,
+            viewer: None,
             capabilities: crate::protocol::manifest::PluginCapabilities::default(),
         }
     }
