@@ -139,7 +139,8 @@ async fn execute_task<P: Plugin>(
     request: Request,
     frame_tx: mpsc::Sender<Vec<u8>>,
 ) {
-    let mut ctx = ExecuteContext::from_params(&request.params, frame_tx.clone());
+    let mut ctx = ExecuteContext::from_params(&request.params, frame_tx.clone())
+        .with_request_id(request.id);
     let result = plugin.execute(&mut ctx).await;
     let mut payload = match serde_json::to_value(result) {
         Ok(payload) => payload,

@@ -28,6 +28,11 @@ pub struct ExecuteContext {
     execution_id: Option<String>,
     /// Correlation id of the node instance, when provided.
     node_instance_id: Option<String>,
+    /// The JSON-RPC request id of this `execute` request, when the runtime
+    /// knows it (the runtime's `execute_task` injects it via
+    /// [`ExecuteContext::with_request_id`]). Plugins use it to correlate the
+    /// SDK `cancel(request_id)` hook with an in-flight call.
+    request_id: Option<u64>,
     /// Flat variable write-backs accumulated by `set_variable`.
     variable_updates: HashMap<String, serde_json::Value>,
     /// Serialized-frame channel to the runtime's single writer task.
@@ -61,9 +66,17 @@ impl ExecuteContext {
             providers,
             execution_id,
             node_instance_id,
+            request_id: None,
             variable_updates: HashMap::new(),
             frame_tx,
         }
+    }
+
+    /// Associates this context with the JSON-RPC request id of the
+    /// `execute` request (runtime-internal; see [`ExecuteContext::request_id`]).
+    pub(crate) fn with_request_id(mut self, request_id: u64) -> Self {
+        self.request_id = Some(request_id);
+        self
     }
 
     /// The host-resolved node config (JSON value; plugin-typed access is up
@@ -90,6 +103,13 @@ impl ExecuteContext {
     /// The node instance id, when the host provided one.
     pub fn node_instance_id(&self) -> Option<&str> {
         self.node_instance_id.as_deref()
+    }
+
+    /// The JSON-RPC request id of this `execute` request, when the runtime
+    /// knew it (always set on the real runtime path). Plugins correlate the
+    /// SDK `cancel(request_id)` hook with an in-flight call through it.
+    pub fn request_id(&self) -> Option<u64> {
+        self.request_id
     }
 
     /// Emits a notification to the host with backpressure. Automatically
@@ -201,7 +221,15 @@ mod tests {
         assert!(ctx.providers().is_empty());
         assert_eq!(ctx.execution_id(), None);
         assert_eq!(ctx.node_instance_id(), None);
+        assert_eq!(ctx.request_id(), None);
         assert!(ctx.variable_updates().is_empty());
+    }
+
+    #[test]
+    fn with_request_id_sets_request_id() {
+        let (ctx, _rx) = context_with_params(serde_json::json!({}));
+        let ctx = ctx.with_request_id(42);
+        assert_eq!(ctx.request_id(), Some(42));
     }
 
     #[test]
