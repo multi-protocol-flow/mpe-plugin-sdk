@@ -13,12 +13,17 @@ pub mod request;
 pub mod response;
 pub mod ui;
 
-/// Maximum length of a single framed line in bytes (`2 MiB`).
+/// Maximum length of a single framed line in bytes (`8 MiB`).
 ///
 /// The cap applies in both directions on the stdio transport; lines longer
 /// than this are protocol violations and must be rejected by the framing
 /// reader, never buffered without bound.
-pub const MAX_LINE_BYTES: usize = 2 * 1024 * 1024;
+///
+/// Raised from `2 MiB` in v0.2.2: `describe` responses legitimately embed
+/// inline frontend pages (`NodeDescription.frontend`/`viewer`), and a plugin
+/// with several multi-page frontends (e.g. the grpc plugin: panel + viewer
+/// HTML for 3 nodes ≈ 2.15 MiB) exceeds the old cap.
+pub const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 
 /// The line delimiter for the plugin transport: LF.
 ///

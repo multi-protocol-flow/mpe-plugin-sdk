@@ -1,6 +1,6 @@
 [package]
 name = "mpe-plugin-sdk"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 rust-version = "1.82.0"
 description = "SDK for MPE sidecar plugin authors (Rust), bundling the shared plugin wire protocol (JSON-RPC 2.0 subset + manifest schema)"

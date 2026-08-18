@@ -3,7 +3,7 @@
 //! One JSON value per line, `LF`-delimited (`crate::protocol::LINE_DELIMITER`).
 //! The reader tolerates a trailing `CR` (CRLF, as emitted by Python's
 //! `print()`), validates byte-exact UTF-8, tolerates a leading BOM on the
-//! first frame, and enforces the `2 MiB` line cap
+//! first frame, and enforces the `MAX_LINE_BYTES` line cap
 //! (`crate::protocol::MAX_LINE_BYTES`) — it never buffers without bound.
 //!
 //! This mirrors the host-side framing in `flow-engine-plugin`; the SDK cannot
