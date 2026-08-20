@@ -4,6 +4,21 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+/// What kind of functionality a plugin provides.
+///
+/// Protocol plugins register node types and execute them; datasource plugins
+/// expose read-only platform resources browsable in the host's left sidebar.
+/// Old manifests without a `kind` default to `Protocol` (zero impact).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PluginKind {
+    /// The plugin provides executable node types (the historical behavior).
+    #[default]
+    Protocol,
+    /// The plugin provides browseable datasources, not executable nodes.
+    Datasource,
+}
+
 /// A plugin's static manifest, loaded from `plugin.json` in its directory.
 ///
 /// All optional fields default to their "absent" value so minimal manifests
@@ -14,6 +29,9 @@ pub struct PluginManifest {
     pub name: String,
     /// Plugin version (semver).
     pub version: String,
+    /// Plugin kind: `protocol` (default) or `datasource`.
+    #[serde(default)]
+    pub kind: PluginKind,
     /// Optional author name.
     #[serde(default)]
     pub author: Option<String>,
@@ -87,6 +105,7 @@ mod tests {
         let manifest = PluginManifest {
             name: "demo".to_string(),
             version: "1.2.3".to_string(),
+            kind: PluginKind::Datasource,
             author: Some("Acme".to_string()),
             min_host_version: Some("0.1.1".to_string()),
             description: Some("A demo plugin".to_string()),
@@ -106,6 +125,25 @@ mod tests {
         let json = serde_json::to_string(&manifest)?;
         let back: PluginManifest = serde_json::from_str(&json)?;
         assert_eq!(back, manifest);
+        assert_eq!(back.kind, PluginKind::Datasource);
+        Ok(())
+    }
+
+    #[test]
+    fn manifest_defaults_kind_to_protocol() -> Result<(), Box<dyn std::error::Error>> {
+        // Old manifests without a `kind` member parse as protocol — zero
+        // impact on existing plugins.
+        let json = r#"{
+            "name": "demo",
+            "version": "0.1.0",
+            "entry": {"command": "python", "args": ["plugin.py"]}
+        }"#;
+        let manifest: PluginManifest = serde_json::from_str(json)
+            .unwrap_or_else(|e| panic!("minimal manifest should parse: {e}"));
+        assert_eq!(manifest.kind, PluginKind::Protocol);
+        // Serialization emits the explicit kind.
+        let json = serde_json::to_string(&manifest)?;
+        assert!(json.contains(r#""kind":"protocol""#));
         Ok(())
     }
 

@@ -35,3 +35,32 @@ macro_rules! mpe_plugin_main {
         }
     };
 }
+
+/// Wires a datasource plugin's implementations into the datasource runtime
+/// event loop.
+///
+/// # Example
+///
+/// ```ignore
+/// use mpe_plugin_sdk::prelude::*;
+///
+/// #[derive(Default)]
+/// struct MyDatasource;
+///
+/// impl DatasourcePlugin for MyDatasource {
+///     fn describe(&self) -> Vec<DatasourceDescription> { /* ... */ }
+/// }
+///
+/// datasource_main!(MyDatasource);
+/// ```
+///
+/// The generated `main` exits with code `0` on a clean shutdown and `1` on
+/// a fatal runtime error.
+#[macro_export]
+macro_rules! datasource_main {
+    ($plugin_type:ty) => {
+        fn main() {
+            std::process::exit($crate::__datasource_main::<$plugin_type>());
+        }
+    };
+}

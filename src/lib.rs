@@ -94,3 +94,30 @@ pub fn __plugin_main<P: Plugin + Default>() -> i32 {
         }
     }
 }
+
+/// Builds a multi-threaded tokio runtime and runs the datasource plugin
+/// event loop, returning the process exit code (`0` = clean shutdown).
+/// Invoked by [`datasource_main!`]; hidden from the public API surface.
+/// The plugin type must implement [`runtime::datasource::DatasourcePlugin`]
+/// and `Default`.
+#[cfg(feature = "runtime")]
+#[doc(hidden)]
+pub fn __datasource_main<P: runtime::datasource::DatasourcePlugin + Default>() -> i32 {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(err) => {
+            eprintln!("mpe-plugin-sdk: failed to build tokio runtime: {err}");
+            return 1;
+        }
+    };
+    match runtime.block_on(runtime::datasource::run_datasource(P::default())) {
+        Ok(()) => 0,
+        Err(err) => {
+            eprintln!("mpe-plugin-sdk: runtime error: {err}");
+            1
+        }
+    }
+}

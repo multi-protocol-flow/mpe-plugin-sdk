@@ -108,6 +108,12 @@ pub struct DescribeResult {
     /// Node types the plugin provides (may be empty).
     #[serde(default)]
     pub nodes: Vec<NodeDescription>,
+    /// Datasources the plugin provides (empty for protocol plugins). The
+    /// object response shape carries both `nodes` and `datasources`; the
+    /// legacy array shape (only `nodes`) still parses — `datasources`
+    /// defaults to empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub datasources: Vec<crate::protocol::datasource::DatasourceDescription>,
 }
 
 #[cfg(test)]
@@ -121,6 +127,7 @@ mod tests {
         PluginManifest {
             name: "demo".to_string(),
             version: "1.2.3".to_string(),
+            kind: Default::default(),
             author: None,
             min_host_version: None,
             description: None,
@@ -175,6 +182,7 @@ mod tests {
                 }),
                 capabilities: PluginCapabilities::default(),
             }],
+            datasources: Vec::new(),
         };
         let json = serde_json::to_string(&result)?;
         let back: DescribeResult = serde_json::from_str(&json)?;
@@ -246,5 +254,36 @@ mod tests {
         let result: DescribeResult =
             serde_json::from_str(json).unwrap_or_else(|e| panic!("plugin-only result: {e}"));
         assert!(result.nodes.is_empty());
+        // …and `datasources` defaults to empty for protocol plugins (legacy
+        // array shape keeps parsing with zero impact).
+        assert!(result.datasources.is_empty());
+    }
+
+    #[test]
+    fn describe_result_parses_datasources() {
+        // A datasource plugin's describe carries `datasources` alongside
+        // (possibly empty) `nodes`.
+        let json = r#"{
+            "plugin": {"name": "eolink", "version": "0.1.0", "kind": "datasource", "entry": {"command": "python3", "args": ["eolink.py"]}},
+            "nodes": [],
+            "datasources": [{
+                "id": "eolink",
+                "display_name": "Eolink",
+                "auth": {"type": "api_key"},
+                "resources": [
+                    {"id": "project", "label": "项目", "children": "api", "leaf": false},
+                    {"id": "api", "label": "接口", "leaf": true}
+                ]
+            }]
+        }"#;
+        let result: DescribeResult = serde_json::from_str(json)
+            .unwrap_or_else(|e| panic!("datasource describe should parse: {e}"));
+        assert_eq!(result.plugin.kind, crate::protocol::manifest::PluginKind::Datasource);
+        assert_eq!(result.datasources.len(), 1);
+        assert_eq!(result.datasources[0].id, "eolink");
+        assert_eq!(result.datasources[0].auth.r#type, "api_key");
+        assert_eq!(result.datasources[0].resources.len(), 2);
+        assert!(!result.datasources[0].resources[0].leaf);
+        assert!(result.datasources[0].resources[1].leaf);
     }
 }

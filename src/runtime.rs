@@ -25,6 +25,7 @@
 //!   so a log flood can never starve responses.
 
 mod dispatch;
+pub mod datasource;
 mod frame;
 
 use std::fmt;
